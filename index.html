@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LitChat</title>
+    <script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 700px;
+        margin: 40px auto;
+        padding: 20px;
+      }
+
+      #messages {
+        border: 1px solid #ddd;
+        border-radius: 10px;
+        min-height: 300px;
+        max-height: 450px;
+        overflow-y: auto;
+        padding: 12px;
+        background: #fafafa;
+        margin: 15px 0;
+      }
+
+      .msg {
+        margin: 8px 0;
+      }
+
+      .system {
+        color: #666;
+        font-style: italic;
+      }
+
+      .mine {
+        color: #0b7a52;
+        font-weight: bold;
+      }
+
+      #typing {
+        min-height: 22px;
+        color: #555;
+        margin-bottom: 10px;
+      }
+
+      .controls {
+        display: flex;
+        gap: 10px;
+        margin-top: 10px;
+      }
+
+      input {
+        flex: 1;
+        padding: 10px;
+        font-size: 16px;
+      }
+
+      button {
+        padding: 10px 16px;
+        font-size: 16px;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>LitChat</h2>
+
+    <div class="controls">
+      <input id="nameInput" type="text" placeholder="Enter your name" />
+      <button id="joinBtn">Join Chat</button>
+    </div>
+
+    <div id="typing"></div>
+    <div id="messages"></div>
+
+    <div class="controls">
+      <input id="messageInput" type="text" placeholder="Type your message..." />
+      <button id="sendBtn">Send</button>
+    </div>
+
+    <script>
+      const socket = io("http://localhost:3000", {
+        transports: ["websocket"]
+      });
+
+      const nameInput = document.getElementById("nameInput");
+      const messageInput = document.getElementById("messageInput");
+      const joinBtn = document.getElementById("joinBtn");
+      const sendBtn = document.getElementById("sendBtn");
+      const messages = document.getElementById("messages");
+      const typingBox = document.getElementById("typing");
+
+      let username = "";
+      let typing = false;
+
+      function addMessage(text, type = "normal", sender = "") {
+        const div = document.createElement("div");
+        div.className = "msg";
+
+        if (type === "system") {
+          div.classList.add("system");
+          div.textContent = text;
+        } else {
+          const strong = document.createElement("strong");
+          strong.textContent = sender + ": ";
+          div.appendChild(strong);
+          const textNode = document.createTextNode(text);
+          div.appendChild(textNode);
+
+          if (type === "mine") {
+            div.classList.add("mine");
+          }
+        }
+
+        messages.appendChild(div);
+        messages.scrollTop = messages.scrollHeight;
+      }
+
+      function sendMessage() {
+        const text = messageInput.value.trim();
+        if (!text) return;
+
+        socket.emit("message", {
+          message: text,
+          id: socket.id
+        });
+
+        messageInput.value = "";
+        typing = false;
+        socket.emit("typing", { isTyping: false });
+      }
+
+      function setTypingState(isTypingNow) {
+        if (typing !== isTypingNow) {
+          typing = isTypingNow;
+          socket.emit("typing", { isTyping: isTypingNow });
+        }
+      }
+
+      joinBtn.addEventListener("click", () => {
+        username = nameInput.value.trim() || "Anonymous";
+        nameInput.value = username;
+        socket.emit("joined", { user: username });
+      });
+
+      sendBtn.addEventListener("click", sendMessage);
+
+      messageInput.addEventListener("keypress", (event) => {
+        if (event.key === "Enter") {
+          sendMessage();
+        }
+      });
+
+      messageInput.addEventListener("input", () => {
+        const value = messageInput.value.trim();
+        if (value && !typing) {
+          setTypingState(true);
+        } else if (!value && typing) {
+          setTypingState(false);
+        }
+      });
+
+      socket.on("connect", () => {
+        console.log("Connected:", socket.id);
+      });
+
+      socket.on("welcome", (data) => {
+        addMessage(data.message, "system");
+      });
+
+      socket.on("userJoined", (data) => {
+        addMessage(data.message, "system");
+      });
+
+      socket.on("sendMessage", (data) => {
+        const isMine = data.id === socket.id;
+        addMessage(data.message, isMine ? "mine" : "normal", data.user);
+      });
+
+      socket.on("leave", (data) => {
+        addMessage(data.message, "system");
+      });
+
+      socket.on("typing", ({ user, isTyping }) => {
+        if (isTyping) {
+          typingBox.textContent = `${user} is typing...`;
+        } else {
+          typingBox.textContent = "";
+        }
+      });
+
+      socket.on("onlineUsers", (users) => {
+        console.log("Online users:", users);
+      });
+
+      socket.on("disconnect", () => {
+        addMessage("Disconnected from server.", "system");
+      });
+    </script>
+  </body>
+</html>
